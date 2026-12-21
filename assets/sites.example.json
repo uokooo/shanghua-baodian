@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Pexels 免费图库",
+    "url": "https://www.pexels.com/",
+    "note": "示例图源：高清免费摄影图库",
+    "cat": "示例",
+    "mirrors": []
+  },
+  {
+    "name": "Wallhaven 壁纸",
+    "url": "https://wallhaven.cc/",
+    "note": "示例图源：高清壁纸社区",
+    "cat": "示例",
+    "mirrors": []
+  }
+]
