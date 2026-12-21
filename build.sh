@@ -65,7 +65,7 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=Baodian, OU=App, O=Baodian, L=CN, ST=CN, C=CN"
 fi
 
-OUT_APK="$DIST_DIR/赏花宝典-GitHub纯净版-v1.0.apk"
+OUT_APK="$DIST_DIR/shanghua-baodian-v1.0.apk"
 "$APKSIGNER" sign \
   --ks "$KEYSTORE" \
   --ks-key-alias baodian \
