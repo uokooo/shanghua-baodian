@@ -2,10 +2,15 @@ package com.baodian.github;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
@@ -38,6 +43,7 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     private static final int REQ_PICK_JSON = 1001;
+    private static final int REQ_IMPORT_FAV = 1002;
 
     private final List<SiteItem> allSites = new ArrayList<>();
     private final List<SiteItem> filteredSites = new ArrayList<>();
@@ -202,12 +208,14 @@ public class MainActivity extends Activity {
             items.add("🔄 一键更新当前订阅");
         }
         items.add("✨ 加载内置安全示例图源");
+        items.add("📤 导出收藏夹 (.json)");
+        items.add("📥 导入收藏夹 (.json)");
         items.add("🗑️ 清空当前图源");
         items.add("ℹ️ 关于与开源声明 (MIT)");
 
         final boolean hasSub = !subUrl.isEmpty();
         new AlertDialog.Builder(this)
-                .setTitle("📥 图源管理")
+                .setTitle("📥 图源与收藏管理")
                 .setItems(items.toArray(new String[0]), (d, which) -> {
                     int idx = which;
                     if (idx == 0) {
@@ -224,11 +232,18 @@ public class MainActivity extends Activity {
                         if (idx == offset) {
                             loadExampleSites();
                         } else if (idx == offset + 1) {
+                            exportFavorites();
+                        } else if (idx == offset + 2) {
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("*/*");
+                            startActivityForResult(intent, REQ_IMPORT_FAV);
+                        } else if (idx == offset + 3) {
                             getUserSitesFile().delete();
                             allSites.clear();
                             applyFilter();
                             Toast.makeText(this, "已清空图源", Toast.LENGTH_SHORT).show();
-                        } else if (idx == offset + 2) {
+                        } else if (idx == offset + 4) {
                             showAboutDialog();
                         }
                     }
@@ -296,20 +311,69 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void exportFavorites() {
+        try {
+            JSONArray arr = new JSONArray();
+            for (String u : favorites) {
+                arr.put(u);
+            }
+            byte[] data = arr.toString(2).getBytes(StandardCharsets.UTF_8);
+            String fileName = "favorites_shanghua.json";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                values.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/赏花宝典");
+                ContentResolver resolver = getContentResolver();
+                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    try (java.io.OutputStream os = resolver.openOutputStream(uri)) {
+                        if (os != null) os.write(data);
+                    }
+                }
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "赏花宝典");
+                if (!dir.exists()) dir.mkdirs();
+                try (FileOutputStream fos = new FileOutputStream(new File(dir, fileName))) {
+                    fos.write(data);
+                }
+            }
+            Toast.makeText(this, "已导出 " + favorites.size() + " 个收藏到 Download/赏花宝典/" + fileName, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "导出失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK_JSON && resultCode == RESULT_OK && data != null) {
-            Uri uri = data.getData();
-            if (uri != null) {
-                try (InputStream is = getContentResolver().openInputStream(uri)) {
-                    if (is != null) {
-                        String json = readAll(is);
-                        saveUserSitesJson(json);
-                    }
-                } catch (Exception e) {
-                    Toast.makeText(this, "文件格式错误或读取失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQ_PICK_JSON) {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is != null) {
+                    String json = readAll(is);
+                    saveUserSitesJson(json);
                 }
+            } catch (Exception e) {
+                Toast.makeText(this, "文件格式错误或读取失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQ_IMPORT_FAV) {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is != null) {
+                    String json = readAll(is);
+                    JSONArray arr = new JSONArray(json);
+                    int added = 0;
+                    for (int i = 0; i < arr.length(); i++) {
+                        String u = arr.optString(i, "").trim();
+                        if (!u.isEmpty() && favorites.add(u)) added++;
+                    }
+                    prefs.edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+                    applyFilter();
+                    Toast.makeText(this, "成功导入 " + added + " 个新收藏", Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception e) {
+                Toast.makeText(this, "收藏导入失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         }
     }
